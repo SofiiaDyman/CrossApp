@@ -160,6 +160,9 @@ coverage*.info
 /data/items.json
 /data/catalog.json
 secrets.json
+*.db
+*.db-shm
+*.db-wal
 
 # Visual Studio code coverage results
 *.coverage

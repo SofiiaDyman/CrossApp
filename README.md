@@ -429,3 +429,37 @@ dotnet test
 ### Команди
 
 `config`, `export`, `import [--file] [--path=...]`, `add --sku= --name= --category= [--unit=] --qty=`.
+
+## Lab 11: Entity Framework Core і SQLite
+
+Архітектура сховища:
+
+```
+Core (без EF) <- Infrastructure (EF + SQLite) <- Api
+```
+
+`Infrastructure` містить persistence-моделі `ProductRow` і `BatchRow`, контекст `AppDbContext` та реалізацію `ICatalogStore` — `EfCatalogStore`.
+
+### Підключення
+
+Ключ конфігурації: `ConnectionStrings:AppDb`, за замовчуванням `Data Source=data/app.db`.
+Відносний шлях рахується від `ContentRootPath` API, тому БД зберігається в `src/Api/data/app.db`.
+
+```powershell
+$env:ConnectionStrings__AppDb = "Data Source=C:\temp\crossapp.db"
+dotnet run --project src/Api
+```
+
+У Development застосунок автоматично виконує міграції та початкове наповнення, якщо таблиця товарів порожня. У Production міграції застосовуються командами EF.
+
+### Міграції та БД
+
+```bash
+dotnet ef migrations add InitialCreate --project src/Infrastructure --startup-project src/Api
+dotnet ef migrations list --project src/Infrastructure --startup-project src/Api
+dotnet ef database update --project src/Infrastructure --startup-project src/Api
+dotnet ef database drop --project src/Infrastructure --startup-project src/Api
+```
+
+Для скидання БД видаліть `src/Api/data/app.db*`, після чого виконайте `dotnet ef database update ...`.
+Файли `*.db`, `*.db-shm` та `*.db-wal` не комітяться. Міграції в `src/Infrastructure/Migrations/` комітяться.
