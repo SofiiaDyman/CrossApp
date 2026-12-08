@@ -1,10 +1,7 @@
 using Core.Domain;
+using CrossApp.Contracts;
 
 namespace Api.Contracts;
-
-public sealed record ProductDto(
-    string Id, string Sku, string Name, string Category,
-    string Unit, int Quantity, string? Note);
 
 public static class ProductMapping
 {

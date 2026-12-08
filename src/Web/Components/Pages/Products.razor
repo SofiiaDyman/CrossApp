@@ -1,0 +1,122 @@
+@page "/products"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject ProductsApiClient Api
+@inject IConfiguration Config
+
+<PageTitle>Товари на складі</PageTitle>
+<h1>Товари на складі</h1>
+
+<div class="d-flex gap-2 mb-3">
+    <a class="btn btn-primary" href="/products/new">Додати</a>
+    <input class="form-control w-auto" placeholder="Пошук: назва або артикул"
+           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+    <select class="form-select w-auto" @bind="sortBy" @bind:after="LoadAsync">
+        <option value="sku">За артикулом</option>
+        <option value="name">За назвою</option>
+        <option value="quantity">За залишком</option>
+    </select>
+    <div class="form-check align-self-center">
+        <input id="desc" class="form-check-input" type="checkbox"
+               @bind="desc" @bind:after="LoadAsync" />
+        <label for="desc" class="form-check-label">за спаданням</label>
+    </div>
+</div>
+
+@if (message is not null) { <div class="alert alert-warning">@message</div> }
+@if (error is not null) { <div class="alert alert-danger">@error</div> }
+else if (items is null) { <p><em>Завантаження…</em></p> }
+else if (items.Count == 0) { <p>Записів ще немає.</p> }
+else
+{
+    <p class="text-muted">Всього: @total. Рядки із залишком менше @lowStock підсвічено.</p>
+    <table class="table">
+        <thead>
+            <tr><th>Артикул</th><th>Назва</th><th>Категорія</th><th>Ксть</th><th>Од.</th><th></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var item in items)
+            {
+                <tr class="@(item.Quantity < lowStock ? "table-warning" : null)">
+                    <td>@item.Sku</td>
+                    <td>@item.Name</td>
+                    <td>@item.Category</td>
+                    <td>@item.Quantity</td>
+                    <td>@item.Unit</td>
+                    <td class="text-nowrap">
+                        @if (pendingDeleteId == item.Id)
+                        {
+                            <span class="me-2">Видалити @item.Sku?</span>
+                            <button class="btn btn-sm btn-danger" @onclick="() => DeleteAsync(item)">Так</button>
+                            <button class="btn btn-sm btn-secondary" @onclick="() => pendingDeleteId = null">Ні</button>
+                        }
+                        else
+                        {
+                            <a class="btn btn-sm btn-outline-primary" href="@($"/products/{item.Id}")">Редагувати</a>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => pendingDeleteId = item.Id">Видалити</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<ProductModel>? items;
+    private int total;
+    private string? error;
+    private string? message;
+    private string? pendingDeleteId;
+    private string search = "";
+    private string sortBy = "sku";
+    private bool desc;
+    private int lowStock;
+    private CancellationTokenSource? cts;
+
+    protected override async Task OnInitializedAsync()
+    {
+        lowStock = Config.GetValue("Stock:LowThreshold", 10);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+        cts = new CancellationTokenSource();
+        var ct = cts.Token;
+
+        try
+        {
+            var page = await Api.ListAsync(search, sortBy, desc, ct);
+            items = page.Items.ToList();
+            total = page.Total;
+            error = null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (HttpRequestException)
+        {
+            error = "Api недоступний. Перевірте, чи запущено src/Api.";
+        }
+    }
+
+    private async Task DeleteAsync(ProductModel item)
+    {
+        pendingDeleteId = null;
+        var result = await Api.DeleteAsync(item.Id, cts?.Token ?? default);
+        if (result.Ok)
+        {
+            items?.Remove(item);
+            total--;
+            message = $"Товар {item.Sku} видалено.";
+        }
+        else message = result.Message;
+    }
+
+    public void Dispose()
+    {
+        cts?.Cancel();
+        cts?.Dispose();
+    }
+}

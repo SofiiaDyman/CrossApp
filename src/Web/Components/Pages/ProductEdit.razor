@@ -1,0 +1,147 @@
+@page "/products/new"
+@page "/products/{Id}"
+@rendermode InteractiveServer
+@implements IDisposable
+@inject ProductsApiClient Api
+@inject NavigationManager Nav
+@inject IConfiguration Config
+
+<PageTitle>@(IsNew ? "Новий товар" : "Редагування товару")</PageTitle>
+<h1>@(IsNew ? "Новий товар" : "Редагування товару")</h1>
+
+@if (loadError is not null)
+{
+    <div class="alert alert-danger">@loadError</div>
+    <a href="/products">До списку</a>
+}
+else if (model is null)
+{
+    <p><em>Завантаження…</em></p>
+}
+else
+{
+    @if (message is not null) { <div class="alert alert-danger">@message</div> }
+
+    <EditForm EditContext="editContext" OnSubmit="SaveAsync" FormName="product">
+        @if (clientValidation) { <DataAnnotationsValidator /> }
+
+        <div class="mb-2">
+            <label class="form-label">Артикул (Sku)</label>
+            <InputText class="form-control" @bind-Value="model.Sku" />
+            <ValidationMessage For="() => model.Sku" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Назва</label>
+            <InputText class="form-control" @bind-Value="model.Name" />
+            <ValidationMessage For="() => model.Name" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Категорія</label>
+            <InputText class="form-control" @bind-Value="model.Category" placeholder="напр. магніт, посуд" />
+            <ValidationMessage For="() => model.Category" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Одиниця виміру</label>
+            <InputText class="form-control" @bind-Value="model.Unit" />
+            <ValidationMessage For="() => model.Unit" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Кількість (залишок)</label>
+            <InputNumber class="form-control" @bind-Value="model.Quantity" />
+            <ValidationMessage For="() => model.Quantity" />
+        </div>
+        <div class="mb-2">
+            <label class="form-label">Примітка</label>
+            <InputText class="form-control" @bind-Value="model.Note" />
+            <ValidationMessage For="() => model.Note" />
+        </div>
+
+        <button class="btn btn-primary" type="submit" disabled="@saving">Зберегти</button>
+        <a class="btn btn-secondary" href="/products">Скасувати</a>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    private bool IsNew => string.IsNullOrEmpty(Id);
+    private ProductModel? model;
+    private EditContext? editContext;
+    private ValidationMessageStore? serverErrors;
+    private string? message;
+    private string? loadError;
+    private bool saving;
+    private bool clientValidation;
+    private readonly CancellationTokenSource cts = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        clientValidation = Config.GetValue("Web:ClientValidation", true);
+        loadError = null;
+        message = null;
+
+        if (IsNew)
+        {
+            Attach(new ProductModel { Unit = "шт" });
+            return;
+        }
+
+        try
+        {
+            var found = await Api.FindAsync(Id!, cts.Token);
+            if (found is null) loadError = $"Товар з id={Id} не знайдено (404).";
+            else Attach(found);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (HttpRequestException)
+        {
+            loadError = "Api недоступний. Перевірте, чи запущено src/Api.";
+        }
+    }
+
+    private void Attach(ProductModel m)
+    {
+        model = m;
+        editContext = new EditContext(m);
+        serverErrors = new ValidationMessageStore(editContext);
+        editContext.OnFieldChanged += (_, e) => serverErrors.Clear(e.FieldIdentifier);
+    }
+
+    private async Task SaveAsync()
+    {
+        serverErrors!.Clear();
+        message = null;
+        if (!editContext!.Validate()) return;
+
+        saving = true;
+        var result = IsNew ? await Api.CreateAsync(model!, cts.Token)
+                           : await Api.UpdateAsync(model!, cts.Token);
+        saving = false;
+
+        if (result.Ok)
+        {
+            Nav.NavigateTo("/products");
+            return;
+        }
+
+        message = result.Message;
+        if (result.Errors is not null)
+        {
+            foreach (var (key, texts) in result.Errors)
+            {
+                var prop = typeof(ProductModel).GetProperties()
+                    .FirstOrDefault(p => p.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
+                var field = prop is null ? new FieldIdentifier(model!, string.Empty)
+                                         : editContext.Field(prop.Name);
+                serverErrors.Add(field, texts);
+                message += $" {key}: {string.Join(" ", texts)}";
+            }
+        }
+        editContext.NotifyValidationStateChanged();
+    }
+
+    public void Dispose()
+    {
+        cts.Cancel();
+        cts.Dispose();
+    }
+}

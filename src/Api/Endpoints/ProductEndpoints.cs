@@ -4,6 +4,7 @@ using Api.Validation;
 using Core;
 using Core.Abstractions;
 using Core.Domain;
+using CrossApp.Contracts;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Api.Endpoints;
@@ -15,11 +16,15 @@ public static class ProductEndpoints
         var group = app.MapGroup("/api/products").WithTags("Products");
 
         group.MapGet("/", Results<Ok<PagedResult<ProductDto>>, ValidationProblem>
-            (ICatalogStore store, int page = 1, int pageSize = 20, string? search = null) =>
+            (ICatalogStore store, int page = 1, int pageSize = 20, string? search = null,
+             string sortBy = "sku", bool desc = false) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (page is < 1 or > 100_000) errors["page"] = ["page має бути від 1 до 100000."];
             if (pageSize is < 1 or > 100) errors["pageSize"] = ["pageSize має бути від 1 до 100."];
+            var sortKey = sortBy.Trim().ToLowerInvariant();
+            if (sortKey is not ("sku" or "name" or "quantity"))
+                errors["sortBy"] = ["sortBy має бути sku, name або quantity."];
             if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
             IEnumerable<Product> query = store.List();
@@ -31,12 +36,25 @@ public static class ProductEndpoints
                     p.Sku.Contains(s, StringComparison.OrdinalIgnoreCase));
             }
 
-            var filtered = query.OrderBy(p => p.Sku, StringComparer.Ordinal).ToList();
+            IOrderedEnumerable<Product> ordered = sortKey switch
+            {
+                "name" => desc
+                    ? query.OrderByDescending(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                    : query.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase),
+                "quantity" => desc
+                    ? query.OrderByDescending(p => p.Quantity)
+                    : query.OrderBy(p => p.Quantity),
+                _ => desc
+                    ? query.OrderByDescending(p => p.Sku, StringComparer.Ordinal)
+                    : query.OrderBy(p => p.Sku, StringComparer.Ordinal)
+            };
+
+            var filtered = ordered.ThenBy(p => p.Sku, StringComparer.Ordinal).ToList();
             var items = filtered.Skip((page - 1) * pageSize).Take(pageSize)
                                 .Select(p => p.ToContract()).ToList();
 
             return TypedResults.Ok(new PagedResult<ProductDto>(items, filtered.Count));
-        }).WithSummary("Список товарів з пагінацією та пошуком");
+        }).WithSummary("Список товарів з пагінацією, пошуком і сортуванням");
 
         group.MapGet("/low-stock", Results<Ok<List<ProductDto>>, ValidationProblem>
             (ICatalogStore store, int threshold = 5) =>

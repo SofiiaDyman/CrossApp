@@ -1,4 +1,5 @@
 using Core.Domain;
+using CrossApp.Contracts;
 using FluentValidation;
 
 namespace Api.Contracts;

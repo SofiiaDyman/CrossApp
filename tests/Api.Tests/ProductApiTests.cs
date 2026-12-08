@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 namespace Api.Tests;
 
 public class ProductApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
@@ -65,6 +66,45 @@ public class ProductApiTests(ApiFactory factory) : IClassFixture<ApiFactory>
         var client = factory.CreateClient();
         var resp = await client.PostAsync("/api/products",
             new StringContent("{ not json", System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Cors_AllowsWebOrigin_Only()
+    {
+        var client = factory.CreateClient();
+
+        var ok = new HttpRequestMessage(HttpMethod.Options, "/api/products");
+        ok.Headers.Add("Origin", "http://localhost:5090");
+        ok.Headers.Add("Access-Control-Request-Method", "POST");
+        var okResp = await client.SendAsync(ok);
+        Assert.Equal("http://localhost:5090",
+            okResp.Headers.GetValues("Access-Control-Allow-Origin").Single());
+
+        var bad = new HttpRequestMessage(HttpMethod.Options, "/api/products");
+        bad.Headers.Add("Origin", "http://evil.example");
+        bad.Headers.Add("Access-Control-Request-Method", "POST");
+        var badResp = await client.SendAsync(bad);
+        Assert.False(badResp.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Fact]
+    public async Task List_SortByQuantityDesc_IsOrdered()
+    {
+        var client = factory.CreateClient();
+        var json = await client.GetFromJsonAsync<JsonElement>(
+            "/api/products?sortBy=quantity&desc=true&pageSize=100");
+
+        var q = json.GetProperty("items").EnumerateArray()
+                    .Select(i => i.GetProperty("quantity").GetInt32()).ToList();
+        Assert.Equal(q.OrderByDescending(x => x), q);
+    }
+
+    [Fact]
+    public async Task List_UnknownSortBy_Returns400()
+    {
+        var client = factory.CreateClient();
+        var resp = await client.GetAsync("/api/products?sortBy=price");
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 }

@@ -463,3 +463,30 @@ dotnet ef database drop --project src/Infrastructure --startup-project src/Api
 
 Для скидання БД видаліть `src/Api/data/app.db*`, після чого виконайте `dotnet ef database update ...`.
 Файли `*.db`, `*.db-shm` та `*.db-wal` не комітяться. Міграції в `src/Infrastructure/Migrations/` комітяться.
+
+## Lab 12 — Blazor-клієнт (src/Web)
+
+**Режим:** Blazor Web App, Interactive Server (`--interactivity Server --all-interactive`). C#-код компонентів виконується на сервері Web; браузер отримує оновлення DOM через SignalR.
+
+**Залежності:** Web не посилається на Core/Infrastructure і не має рядка підключення. Він знає лише `Api:BaseUrl`, маршрути `/api/products` і формат спільних DTO.
+
+### Запуск
+
+```bash
+dotnet run --project src/Api --urls http://localhost:5080
+dotnet run --project src/Web --urls http://localhost:5090
+```
+
+UI: http://localhost:5090/products · Scalar: http://localhost:5080/scalar/v1
+
+### Ключі конфігурації
+
+| Проєкт | Ключ | Значення |
+|---|---|---|
+| Web | `Api:BaseUrl` | `http://localhost:5080` |
+| Web | `Stock:LowThreshold` | `10` |
+| Web | `Web:ClientValidation` | `true` |
+| Api | `Cors:WebOrigin` | `http://localhost:5090` |
+| Api | `Seed:Enabled` | `true` у Development |
+
+Перевизначення через змінні середовища: `Api__BaseUrl`, `Cors__WebOrigin`, `Seed__Enabled`.

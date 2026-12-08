@@ -1,6 +1,7 @@
 using Api;
 using Api.Contracts;
 using Api.Endpoints;
+using CrossApp.Contracts;
 using Core;
 using Core.Abstractions;
 using FluentValidation;
@@ -28,6 +29,10 @@ if (!Path.IsPathRooted(csb.DataSource))
 builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(csb.ConnectionString));
 builder.Services.AddScoped<ICatalogStore, EfCatalogStore>();
 
+var webOrigin = builder.Configuration["Cors:WebOrigin"] ?? "http://localhost:5090";
+builder.Services.AddCors(o => o.AddPolicy("web", p => p.WithOrigins(webOrigin)
+    .AllowAnyHeader().AllowAnyMethod()));
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
@@ -36,12 +41,13 @@ if (app.Environment.IsDevelopment())
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 
     var store = scope.ServiceProvider.GetRequiredService<ICatalogStore>();
-    if (store.List().Count == 0)
+    if (app.Configuration.GetValue("Seed:Enabled", true) && store.List().Count == 0)
         foreach (var p in SampleData.Products()) store.Add(p);
 }
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseCors("web");
 
 if (app.Environment.IsDevelopment())
 {
